@@ -112,7 +112,8 @@ impl Engine {
         self.since = Instant::now();
         let local = env::current_exe().unwrap_or_default().with_file_name("mpv.exe");
         let mut cmd = Command::new(if local.exists() { local } else { "mpv.exe".into() });
-        cmd.args(["--no-config", "--loop-file=inf", "--image-display-duration=inf", "--hwdec=auto-safe"])
+                cmd.args(["--no-config", "--loop-file=inf", "--image-display-duration=inf", "--hwdec=auto-safe",
+                  "--profile=fast", "--cache=no", "--demuxer-max-bytes=8MiB", "--demuxer-max-back-bytes=0"])
             .arg(format!("--log-file={}", dir().join("mpv.log").display()))
             .arg(format!("--volume={}", self.volume))
             .arg(format!("--speed={}", self.speed))
