@@ -112,7 +112,7 @@ impl Engine {
         self.since = Instant::now();
         let local = env::current_exe().unwrap_or_default().with_file_name("mpv.exe");
         let mut cmd = Command::new(if local.exists() { local } else { "mpv.exe".into() });
-                cmd.args(["--no-config", "--loop-file=inf", "--image-display-duration=inf", "--hwdec=auto-safe",
+        cmd.args(["--no-config", "--loop-file=inf", "--image-display-duration=inf", "--hwdec=auto-safe",
                   "--profile=fast", "--cache=no", "--demuxer-max-bytes=8MiB", "--demuxer-max-back-bytes=0"])
             .arg(format!("--log-file={}", dir().join("mpv.log").display()))
             .arg(format!("--volume={}", self.volume))
@@ -182,7 +182,7 @@ impl eframe::App for Ui {
                 if ui.button("Mở nhật ký").clicked() { let _ = Command::new("notepad").arg(dir().join("mpv.log")).spawn(); }
             });
         });
-        egui::SidePanel::right("settings").min_width(250.0).show(ctx, |ui| {
+        egui::SidePanel::right("settings").min_width(290.0).show(ctx, |ui| {
             ui.heading("Cài đặt");
             let mut changed = ui.add(egui::Slider::new(&mut e.volume, 0..=100).text("Âm lượng")).changed();
             changed |= ui.add(egui::Slider::new(&mut e.speed, 0.25..=2.0).text("Tốc độ")).changed();
@@ -198,7 +198,7 @@ impl eframe::App for Ui {
             other |= ui.checkbox(&mut e.pause_battery, "Dừng khi dùng pin").changed();
             if ui.checkbox(&mut self.autostart, "Khởi động cùng Windows").changed() {
                 if self.autostart {
-                    let exe = format!("\"{}\"", env::current_exe().unwrap_or_default().display());
+                    let exe = format!("\"{}\" --bg", env::current_exe().unwrap_or_default().display());
                     self.autostart = reg(&["add", RUN_KEY, "/v", "livewall", "/d", &exe, "/f"]);
                 } else {
                     reg(&["delete", RUN_KEY, "/v", "livewall", "/f"]);
@@ -207,7 +207,7 @@ impl eframe::App for Ui {
             if changed { e.apply_settings(); }
             if changed || other { e.save(); }
             ui.separator();
-            ui.small("Thu nhỏ cửa sổ để hình nền tiếp tục chạy.\nĐóng cửa sổ là thoát.");
+            ui.small("Đóng cửa sổ: hình nền vẫn chạy ngầm.\nMuốn tắt hẳn: bấm Tắt rồi đóng.");
         });
         egui::CentralPanel::default().show(ctx, |ui| {
             if e.files.is_empty() { ui.label("Kéo thả ảnh hoặc video vào đây, hoặc bấm Thêm file."); }
@@ -239,14 +239,29 @@ impl eframe::App for Ui {
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         let mut e = self.engine.lock().unwrap();
         e.save();
+        let running = e.player.is_some();
         e.stop();
+        // Đang phát thì chuyển sang chạy ngầm, không còn cửa sổ
+        if running {
+            if let Ok(exe) = env::current_exe() { let _ = Command::new(exe).arg("--bg").spawn(); }
+        }
     }
 }
 
 fn main() -> eframe::Result {
+    // Tắt bản LiveWall khác (kèm mpv của nó) để không phát chồng nhau
+    let _ = Command::new("taskkill")
+        .args(["/F", "/T", "/IM", "livewall.exe", "/FI", &format!("PID ne {}", std::process::id())])
+        .creation_flags(NO_WINDOW).status();
     let mut engine = Engine::load();
     let i = engine.current;
     engine.play(i, false);
+    if env::args().any(|a| a == "--bg") {
+        loop {
+            thread::sleep(Duration::from_secs(1));
+            engine.tick();
+        }
+    }
     let engine = Arc::new(Mutex::new(engine));
     let worker = engine.clone();
     thread::spawn(move || loop {
